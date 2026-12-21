@@ -77,12 +77,107 @@ export function adjuntarCookieSesion(
 }
 
 /**
- * Construye una clave opaca (hash SHA-256 truncado) para rate limiting sin almacenar IP en claro.
+ * Extrae la IP del cliente detrás de Cloud Run (Google Front End añade la IP real al final de X-Forwarded-For).
+ * Tomar el último elemento no vacío evita que un cliente falsifique IPs anteponiendo valores a X-Forwarded-For.
  */
-export function obtenerClaveRateLimit(req: Request, sessionId: string | null): string {
-  const base =
-    sessionId ||
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    "anonymous";
-  return createHash("sha256").update(base).digest("hex").slice(0, 24);
+export function extraerIpCliente(req: Request): string {
+  const xff = req.headers.get("x-forwarded-for");
+  if (xff) {
+    const partes = xff
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (partes.length > 0) {
+      return partes[partes.length - 1];
+    }
+  }
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  return realIp || "unknown";
+}
+
+function hashearClave(prefijo: string, valor: string): string {
+  return createHash("sha256")
+    .update(`${prefijo}:${valor}`)
+    .digest("hex")
+    .slice(0, 24);
+}
+
+/**
+ * Construye claves opacas (SHA-256 truncado) separadas por IP y por sesión existente
+ * sin almacenar direcciones IP ni tokens en claro.
+ */
+export function obtenerClavesRateLimit(
+  req: Request,
+  existingSessionId: string | null
+): { claveIp: string; claveSesion: string | null } {
+  const ip = extraerIpCliente(req);
+  return {
+    claveIp: hashearClave("ip", ip),
+    claveSesion: existingSessionId ? hashearClave("sess", existingSessionId) : null,
+  };
+}
+
+function obtenerHostEsperado(req: Request): string | null {
+  const forwardedHost = req.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  if (forwardedHost) return forwardedHost;
+
+  const host = req.headers.get("host")?.trim().toLowerCase();
+  if (host) return host;
+
+  try {
+    return new URL(req.url).host.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Bloquea solicitudes POST originadas desde otros sitios (protección CSRF y contra abuso cross-origin).
+ */
+export function esOrigenPermitido(req: Request): boolean {
+  const fetchSite = req.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+    return false;
+  }
+
+  const origin = req.headers.get("origin")?.trim();
+  if (!origin) {
+    return true;
+  }
+
+  if (origin.toLowerCase() === "null") {
+    return false;
+  }
+
+  let originUrl: URL;
+  try {
+    originUrl = new URL(origin);
+  } catch {
+    return false;
+  }
+
+  if (originUrl.protocol !== "https:" && originUrl.protocol !== "http:") {
+    return false;
+  }
+
+  const hostEsperado = obtenerHostEsperado(req);
+  if (!hostEsperado) {
+    return false;
+  }
+
+  return originUrl.host.toLowerCase() === hostEsperado;
+}
+
+/**
+ * Verifica que el Content-Type sea explícitamente application/json (evita POST cross-origin simple en text/plain).
+ */
+export function esJsonContentType(req: Request): boolean {
+  const contentType = req.headers.get("content-type");
+  if (!contentType) return false;
+  const mediaType = contentType.split(";")[0]?.trim().toLowerCase();
+  return mediaType === "application/json";
 }

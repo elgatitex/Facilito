@@ -8,6 +8,23 @@ export const DEFAULT_LOCK_WINDOW_MS = 30_000;
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const CARTA_ID_REGEX = /^[a-f0-9]{64}$/;
+const CONTROL_CHARS_INLINE_REGEX = /[\u0001-\u001F\u007F]+/g;
+const CONTROL_CHARS_MULTILINE_REGEX = /[\u0001-\u0008\u000B\u000C\u000E-\u001F\u007F]+/g;
+
+function limpiarCampoUnaLinea(valor: string): string {
+  return valor
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(CONTROL_CHARS_INLINE_REGEX, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function limpiarTextoCarta(valor: string): string {
+  return valor
+    .replace(/\r\n?/g, "\n")
+    .replace(CONTROL_CHARS_MULTILINE_REGEX, "")
+    .trim();
+}
 
 export type ValidacionCartaResult =
   | {
@@ -28,11 +45,26 @@ export function validarEntradaCarta(body: unknown): ValidacionCartaResult {
   }
 
   const raw = body as Record<string, unknown>;
-  const nombre = typeof raw.nombre === "string" ? raw.nombre.trim() : "";
-  const ciudad = typeof raw.ciudad === "string" ? raw.ciudad.trim() : "";
-  const carta = typeof raw.carta === "string" ? raw.carta.trim() : "";
+  const nombreRaw = typeof raw.nombre === "string" ? raw.nombre : "";
+  const ciudadRaw = typeof raw.ciudad === "string" ? raw.ciudad : "";
+  const cartaRaw = typeof raw.carta === "string" ? raw.carta : "";
   const clientRequestId =
     typeof raw.clientRequestId === "string" ? raw.clientRequestId.trim() : "";
+
+  if (
+    nombreRaw.includes("\0") ||
+    ciudadRaw.includes("\0") ||
+    cartaRaw.includes("\0")
+  ) {
+    return {
+      ok: false,
+      error: "La carta contiene caracteres no permitidos.",
+    };
+  }
+
+  const nombre = limpiarCampoUnaLinea(nombreRaw);
+  const ciudad = limpiarCampoUnaLinea(ciudadRaw);
+  const carta = limpiarTextoCarta(cartaRaw);
 
   if (!nombre || !ciudad || !carta) {
     return {
@@ -252,12 +284,28 @@ export async function procesarEnvioCarta(params: {
     };
   }
 
-  const reclamo = await repo.reclamarIntentoRespuesta(
-    creacion.carta.id,
-    sessionId,
-    ahoraMs,
-    lockWindowMs
-  );
+  let reclamo;
+  try {
+    reclamo = await repo.reclamarIntentoRespuesta(
+      creacion.carta.id,
+      sessionId,
+      ahoraMs,
+      lockWindowMs
+    );
+  } catch {
+    console.error("Error al reclamar intento de respuesta para envío duplicado");
+    return {
+      httpStatus: 503,
+      body: {
+        saved: true,
+        duplicado: true,
+        carta: creacion.carta,
+        respuesta: creacion.carta.respuesta,
+        error:
+          "Tu carta ya fue recibida, pero hubo un error temporal consultando su estado. Intenta de nuevo en unos segundos.",
+      },
+    };
+  }
 
   if (reclamo.kind === "already_replied") {
     return {

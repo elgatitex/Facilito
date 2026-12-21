@@ -109,7 +109,7 @@ gcloud run deploy correspondencia-santa \
 
 ### Costes, límites y seguridad
 - **Sin secretos en el repositorio:** no se usan API Keys ni llaves JSON; la app autentica vía ADC en local e IAM en Cloud Run. El repositorio excluye `.env*`, `*.pem`, `*.key` y `*credentials*.json`.
-- **Privacidad y abuso:** aviso visible antes de enviar (solo apodo y ciudad general), cookie `HttpOnly` opaca, aislamiento estricto por sesión, sin logs del texto de cartas, renderizado como texto plano (anti-XSS), cabeceras HTTP seguras (`nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`) y rate limiting en memoria por instancia (12 req/min por sesión).
+- **Privacidad y abuso:** aviso visible antes de enviar (solo apodo y ciudad general), cookie `HttpOnly` opaca, aislamiento estricto por sesión, validación de `Origin` / `Sec-Fetch-Site` y `Content-Type: application/json` en `POST`, sanitización de controles y delimitación de prompt, sin logs del texto de cartas, renderizado como texto plano (anti-XSS), cabeceras HTTP seguras (`Strict-Transport-Security`, `Content-Security-Policy`, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, sin `X-Powered-By`) y rate limiting dual por IP hasheada + sesión (10/min y 35/h en escritura; 60/min en lectura).
 - **Control de presupuesto:** Cloud Run escala a cero (`--min=0`) con tope `--max=2` y `512Mi`; Gemini usa `ThinkingLevel.LOW` y `maxOutputTokens: 1024`; Firestore `(default)` opera dentro de su cuota gratuita diaria (50 000 lecturas, 20 000 escrituras y 1 GiB/día) para tráfico bajo, aunque el coste real debe monitorearse desde Billing.
 
 ---

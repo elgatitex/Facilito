@@ -1,14 +1,25 @@
 import { NextResponse } from "next/server";
 import { firestoreCartaRepository } from "@/lib/firestore";
 import { generarRespuesta } from "@/lib/santa";
-import { leerSessionId, obtenerClaveRateLimit } from "@/lib/session";
-import { verificarRateLimit } from "@/lib/rate-limit";
+import {
+  esOrigenPermitido,
+  leerSessionId,
+  obtenerClavesRateLimit,
+} from "@/lib/session";
+import { verificarLimiteEscritura } from "@/lib/rate-limit";
 import { reintentarRespuestaCarta } from "@/lib/carta-service";
 
 export async function POST(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  if (!esOrigenPermitido(req)) {
+    return NextResponse.json(
+      { saved: false, error: "Origen de solicitud no permitido." },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const sessionId = leerSessionId(req);
   if (!sessionId) {
     return NextResponse.json(
@@ -17,7 +28,8 @@ export async function POST(
     );
   }
 
-  const limite = verificarRateLimit(obtenerClaveRateLimit(req, sessionId));
+  const { claveIp, claveSesion } = obtenerClavesRateLimit(req, sessionId);
+  const limite = verificarLimiteEscritura({ claveIp, claveSesion });
   if (!limite.permitido) {
     return NextResponse.json(
       {

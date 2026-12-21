@@ -3,11 +3,16 @@ import { firestoreCartaRepository } from "@/lib/firestore";
 import { generarRespuesta } from "@/lib/santa";
 import {
   adjuntarCookieSesion,
+  esJsonContentType,
+  esOrigenPermitido,
   leerSessionId,
-  obtenerClaveRateLimit,
+  obtenerClavesRateLimit,
   obtenerOCrearSessionId,
 } from "@/lib/session";
-import { verificarRateLimit } from "@/lib/rate-limit";
+import {
+  verificarLimiteEscritura,
+  verificarLimiteLectura,
+} from "@/lib/rate-limit";
 import {
   procesarEnvioCarta,
   validarEntradaCarta,
@@ -17,6 +22,24 @@ const MAX_BODY_BYTES = 4_096;
 
 export async function GET(req: Request) {
   await connection();
+
+  const { claveIp } = obtenerClavesRateLimit(req, null);
+  const limiteLectura = verificarLimiteLectura({ claveIp });
+  if (!limiteLectura.permitido) {
+    return NextResponse.json(
+      {
+        error:
+          "Has consultado el buzón muy seguido. Espera unos segundos antes de actualizar.",
+      },
+      {
+        status: 429,
+        headers: {
+          "Cache-Control": "no-store",
+          "Retry-After": String(limiteLectura.retryAfterSeconds),
+        },
+      }
+    );
+  }
 
   const existingSessionId = leerSessionId(req);
   if (!existingSessionId) {
@@ -52,11 +75,28 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const { sessionId, isNew } = obtenerOCrearSessionId(req);
+  if (!esOrigenPermitido(req)) {
+    return NextResponse.json(
+      { saved: false, error: "Origen de solicitud no permitido." },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 
-  const limite = verificarRateLimit(obtenerClaveRateLimit(req, sessionId));
+  if (!esJsonContentType(req)) {
+    return NextResponse.json(
+      {
+        saved: false,
+        error: "Tipo de contenido no soportado. Envía la carta en formato JSON.",
+      },
+      { status: 415, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  const existingSessionId = leerSessionId(req);
+  const { claveIp, claveSesion } = obtenerClavesRateLimit(req, existingSessionId);
+  const limite = verificarLimiteEscritura({ claveIp, claveSesion });
   if (!limite.permitido) {
-    const res = NextResponse.json(
+    return NextResponse.json(
       {
         saved: false,
         error:
@@ -70,50 +110,44 @@ export async function POST(req: Request) {
         },
       }
     );
-    if (isNew) adjuntarCookieSesion(res, sessionId, req);
-    return res;
   }
 
   const contentLength = Number(req.headers.get("content-length") ?? "0");
   if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
-    const res = NextResponse.json(
+    return NextResponse.json(
       { saved: false, error: "La solicitud es demasiado grande." },
       { status: 413, headers: { "Cache-Control": "no-store" } }
     );
-    if (isNew) adjuntarCookieSesion(res, sessionId, req);
-    return res;
   }
 
   let body: unknown;
   try {
     const rawText = await req.text();
-    if (rawText.length > MAX_BODY_BYTES) {
-      const res = NextResponse.json(
+    if (Buffer.byteLength(rawText, "utf8") > MAX_BODY_BYTES) {
+      return NextResponse.json(
         { saved: false, error: "La solicitud es demasiado grande." },
         { status: 413, headers: { "Cache-Control": "no-store" } }
       );
-      if (isNew) adjuntarCookieSesion(res, sessionId, req);
-      return res;
     }
     body = JSON.parse(rawText);
   } catch {
-    const res = NextResponse.json(
+    return NextResponse.json(
       { saved: false, error: "El cuerpo de la solicitud debe ser JSON válido." },
       { status: 400, headers: { "Cache-Control": "no-store" } }
     );
-    if (isNew) adjuntarCookieSesion(res, sessionId, req);
-    return res;
   }
 
   const validacion = validarEntradaCarta(body);
   if (!validacion.ok) {
-    const res = NextResponse.json(
+    return NextResponse.json(
       { saved: false, error: validacion.error },
       { status: 400, headers: { "Cache-Control": "no-store" } }
     );
-    if (isNew) adjuntarCookieSesion(res, sessionId, req);
-    return res;
   }
+
+  const { sessionId } = existingSessionId
+    ? { sessionId: existingSessionId }
+    : obtenerOCrearSessionId(req);
 
   const outcome = await procesarEnvioCarta({
     repo: firestoreCartaRepository,

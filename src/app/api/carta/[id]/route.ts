@@ -1,13 +1,29 @@
 import { NextResponse, connection } from "next/server";
 import { firestoreCartaRepository } from "@/lib/firestore";
 import { esCartaIdValido } from "@/lib/carta-service";
-import { leerSessionId } from "@/lib/session";
+import { leerSessionId, obtenerClavesRateLimit } from "@/lib/session";
+import { verificarLimiteLectura } from "@/lib/rate-limit";
 
 export async function GET(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   await connection();
+
+  const { claveIp } = obtenerClavesRateLimit(req, null);
+  const limiteLectura = verificarLimiteLectura({ claveIp });
+  if (!limiteLectura.permitido) {
+    return NextResponse.json(
+      { error: "Has realizado demasiadas consultas seguidas. Espera unos segundos." },
+      {
+        status: 429,
+        headers: {
+          "Cache-Control": "no-store",
+          "Retry-After": String(limiteLectura.retryAfterSeconds),
+        },
+      }
+    );
+  }
 
   const sessionId = leerSessionId(req);
   if (!sessionId) {
