@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+.git/
+.gitignore
+.env*
+*credentials*.json
+*service-account*.json
+sa-key*.json
+*.pem
+*.key
+npm-debug.log*
+*.tsbuildinfo
+tests/

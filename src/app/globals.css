@@ -1,0 +1,164 @@
+@import "tailwindcss";
+
+:root {
+  --pine-night: #0c2319;
+  --pine-deep: #143627;
+  --crimson: #8b1e24;
+  --crimson-hover: #70151b;
+  --gold: #c9973b;
+  --gold-soft: #e6c67c;
+  --parchment: #fcf5e5;
+  --parchment-deep: #f2e4c8;
+  --ink: #261611;
+  --ink-muted: #5f4739;
+}
+
+@theme inline {
+  --font-sans: var(--font-sans);
+  --font-display: var(--font-display);
+  --font-handwriting: var(--font-handwriting);
+}
+
+body {
+  font-family: var(--font-sans), system-ui, sans-serif;
+  background-color: var(--pine-night);
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(201, 151, 59, 0.14), transparent 38%),
+    radial-gradient(circle at 82% 18%, rgba(139, 30, 36, 0.22), transparent 42%),
+    linear-gradient(180deg, #0b2017 0%, #102a1f 55%, #091a12 100%);
+  color: #fbf5e6;
+}
+
+/* Textura cálida tipo papel de carta antiguo */
+.parchment-surface {
+  background-color: var(--parchment);
+  background-image:
+    radial-gradient(circle at top right, rgba(201, 151, 59, 0.12), transparent 48%),
+    radial-gradient(circle at bottom left, rgba(139, 30, 36, 0.06), transparent 52%),
+    linear-gradient(180deg, #fdf8ec 0%, #f5e9cf 100%);
+  color: var(--ink);
+}
+
+/* Borde clásico tipo correo aéreo navideño para la postal */
+.airmail-frame {
+  background: repeating-linear-gradient(
+    -45deg,
+    #8b1e24 0px,
+    #8b1e24 14px,
+    #fcf5e5 14px,
+    #fcf5e5 24px,
+    #184a34 24px,
+    #184a34 38px,
+    #c9973b 38px,
+    #c9973b 48px
+  );
+  padding: 6px;
+}
+
+/* Escena interactiva del sobre plegable (CSS 3D, cero dependencias externas) */
+.envelope-scene {
+  perspective: 1100px;
+  touch-action: pan-y;
+}
+
+.envelope-card {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.envelope-card.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.envelope-card.is-sending {
+  transform: translateY(-6px) scale(0.97);
+}
+
+.envelope-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.envelope-face-back {
+  position: absolute;
+  inset: 0;
+  transform: rotateY(180deg);
+}
+
+.envelope-flap {
+  transform-origin: top center;
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.envelope-flap.is-closed {
+  transform: rotateX(180deg);
+}
+
+.compartment-glow {
+  box-shadow:
+    0 0 0 1px rgba(230, 198, 124, 0.55),
+    0 0 28px rgba(201, 151, 59, 0.32),
+    0 16px 36px rgba(0, 0, 0, 0.32);
+}
+
+@keyframes stamp-pop {
+  0% {
+    opacity: 0;
+    transform: scale(1.25) rotate(-14deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-8deg);
+  }
+}
+
+.postmark-stamp {
+  animation: stamp-pop 0.35s ease-out both;
+}
+
+/* Nieve sutil de fondo optimizada por CSS (respetando prefers-reduced-motion) */
+@keyframes snowfall-drift {
+  0% {
+    transform: translate3d(0, -10vh, 0);
+  }
+  50% {
+    transform: translate3d(14px, 50vh, 0);
+  }
+  100% {
+    transform: translate3d(-8px, 108vh, 0);
+  }
+}
+
+.snowflake {
+  position: fixed;
+  top: -8vh;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(255, 250, 240, 0.92) 0%, rgba(255, 250, 240, 0) 72%);
+  pointer-events: none;
+  will-change: transform;
+  animation: snowfall-drift var(--snow-duration, 16s) linear var(--snow-delay, 0s) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snowflake {
+    animation: none;
+    display: none;
+  }
+
+  .envelope-card,
+  .envelope-flap {
+    transition: none;
+  }
+
+  .postmark-stamp {
+    animation: none;
+  }
+}
+
+.motion-skipped .envelope-card,
+.motion-skipped .envelope-flap,
+.motion-skipped .postmark-stamp {
+  transition: none !important;
+  animation: none !important;
+}
